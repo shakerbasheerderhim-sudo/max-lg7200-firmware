@@ -1,0 +1,42 @@
+name: Build Custom OpenWrt for LG 7200
+
+on:
+  workflow_dispatch: # يتيح لك تشغيل البناء يدوياً بضغطة زر
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Install Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential libncurses5-dev libncursesw5-dev zlib1g-dev gawk git gettext libssl-dev xsltproc rsync wget unzip python3
+
+    - name: Download OpenWrt Image Builder
+      run: |
+        # تحميل أداة البناء الرسمية لإصدار 23.05.5 ومعالجات ipq40xx
+        wget https://downloads.openwrt.org/releases/23.05.5/targets/ipq40xx/generic/openwrt-imagebuilder-23.05.5-ipq40xx-generic.Linux-x86_64.tar.xz
+        tar -xf openwrt-imagebuilder-23.05.5-ipq40xx-generic.Linux-x86_64.tar.xz
+        echo "BUILDER_DIR=$GITHUB_WORKSPACE/openwrt-imagebuilder-23.05.5-ipq40xx-generic.Linux-x86_64" >> $GITHUB_ENV
+
+    - name: Inject LG Device ID Support
+      run: |
+        cd $BUILDER_DIR
+        # تعديل برمجى ذكي لإجبار أداة البناء على دمج معرّف LG الكوري ضمن الملف الناتج ليتخطى فحص الحماية
+        sed -i 's/"supported_devices":\["openmesh,a62"\]/"supported_devices":\["lg,gapd-7200","openmesh,a62"\]/g' target/linux/ipq40xx/image/generic.mk || true
+
+    - name: Compile Firmware
+      run: |
+        cd $BUILDER_DIR
+        # أمر البناء المخصص: اختيار ملف المرجع وتحديد الحزم (الواجهة الرسومية والواي فاي والـ VLAN)
+        make image PROFILE="openmesh_a62" PACKAGES="luci luci-proto-ipv6 ath10k-firmware-qca4019 kmod-ath10k wpad-basic-wolfssl tcpdump"
+
+    - name: Upload Ready Firmware
+      uses: actions/upload-artifact@v4
+      with:
+        name: Custom-LG7200-OpenWrt-Firmware
+        path: ${{ env.BUILDER_DIR }}/bin/targets/ipq40xx/generic/*sysupgrade.bin
